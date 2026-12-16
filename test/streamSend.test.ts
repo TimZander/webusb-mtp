@@ -2,6 +2,7 @@
 // is streamed from its source", "A failing source fails the data phase"; mtp-session › "SendObject
 // sends from a byte array, a Blob or a reader", "Data phases are reported".
 import { describe, it, expect } from 'vitest'
+import { runInNewContext } from 'node:vm'
 import { MtpTransport, findMtpInterface, type ByteReader, type ByteSource } from '../src/transport.js'
 import { MtpSession, MtpTimeoutError } from '../src/session.js'
 import { createFakeMtpDevice, type FakeDeviceOptions } from './fakeMtpDevice.js'
@@ -50,20 +51,26 @@ async function openTransport(options: FakeDeviceOptions = {}) {
   await t.setup()
   // Record every OUT transfer's bytes (copied) and the buffer it viewed.
   const sent: { bytes: number[]; buffer: ArrayBufferLike }[] = []
+  let completed = 0
   const original = fake.device.transferOut.bind(fake.device)
-  fake.device.transferOut = (endpoint: number, data: BufferSource) => {
+  fake.device.transferOut = async (endpoint: number, data: BufferSource) => {
     const view = data as Uint8Array
     sent.push({ bytes: Array.from(view), buffer: view.buffer })
-    return original(endpoint, data)
+    // Let a read-ahead, if any, start while this transfer is still pending.
+    await new Promise((r) => setTimeout(r, 1))
+    const result = await original(endpoint, data)
+    completed++
+    return result
   }
-  return { fake, t, sent }
+  return { fake, t, sent, completed: () => completed }
 }
 
 async function send(source: (outs: () => number) => ByteSource, packetSize = 512) {
-  const { t, sent } = await openTransport({ packetSize })
+  const { t, sent, completed } = await openTransport({ packetSize })
   await t.sendCommand(0x100d, 1, [])
   const progress: [number, number][] = []
-  await t.sendData(0x100d, 1, source(() => sent.length - 1), (s, total) => progress.push([s, total]))
+  // A reader sees how many of the data phase's transfers have completed.
+  await t.sendData(0x100d, 1, source(() => completed() - 1), (s, total) => progress.push([s, total]))
   return { transfers: sent.slice(1), progress }
 }
 
@@ -129,6 +136,32 @@ describe('sendData from every kind of source', () => {
   })
 })
 
+describe('sendData from another realm', () => {
+  it('sends an array and a Blob made in another realm like a local array', async () => {
+    const bytes = pattern(1000)
+    // A vm context has typed arrays but no Blob of its own, so its "Blob" wraps a local one in an
+    // object of that realm, which isn't an instance of this realm's Blob.
+    const other = runInNewContext(
+      `({
+        bytes: (a) => new Uint8Array(a),
+        blob: (local) => {
+          const wrap = (b) => ({ size: b.size, type: b.type, slice: (s, e) => wrap(b.slice(s, e)), arrayBuffer: () => b.arrayBuffer() })
+          return wrap(local)
+        },
+      })`,
+    ) as { bytes: (a: number[]) => Uint8Array; blob: (local: Blob) => Blob }
+    const foreignArray = other.bytes(Array.from(bytes))
+    expect(foreignArray instanceof Uint8Array).toBe(false)
+    const local = await send(() => bytes)
+    const fromArray = await send(() => foreignArray)
+    const foreignBlob = other.blob(new Blob([bytes as BlobPart]))
+    expect(foreignBlob instanceof Blob).toBe(false)
+    const fromBlob = await send(() => foreignBlob)
+    expect(fromArray.transfers.map((t) => t.bytes)).toEqual(local.transfers.map((t) => t.bytes))
+    expect(fromBlob.transfers.map((t) => t.bytes)).toEqual(local.transfers.map((t) => t.bytes))
+  })
+})
+
 describe('sendData from a failing source', () => {
   it('fails with the read error and sends nothing more', async () => {
     const { t, sent } = await openTransport()
@@ -183,6 +216,7 @@ describe('SendObject from a Blob or reader', () => {
     const reports: [string, number, number, number][] = []
     const session = new MtpSession(transport, {
       timeoutMs,
+      writeTimeoutMs: 5_000,
       onDataOut: (code, payload, size) => reports.push(['out', code, payload.length, size]),
       onDataWritten: (code, payload, size) => reports.push(['written', code, payload.length, size]),
     })
@@ -223,8 +257,12 @@ describe('SendObject from a Blob or reader', () => {
     const { session, reports } = await connect()
     await session.sendObjectInfo(STORAGE, 1, info(3))
     const objectInfoReports = reports.splice(0)
-    expect(objectInfoReports[0][1]).toBe(0x100c)
-    expect(objectInfoReports[0][2]).toBe(objectInfoReports[0][3])
+    const length = objectInfoReports[0][2]
+    expect(length).toBeGreaterThan(0)
+    expect(objectInfoReports).toEqual([
+      ['out', 0x100c, length, length],
+      ['written', 0x100c, length, length],
+    ])
     await session.sendObject(new Uint8Array([1, 2, 3]))
     expect(reports).toEqual([
       ['out', 0x100d, 3, 3],
@@ -270,9 +308,12 @@ describe('SendObject from a Blob or reader', () => {
       size: 200_000,
       read: (_o, length) => (++calls === 2 ? new Promise(() => {}) : Promise.resolve(new Uint8Array(length))),
     }
+    const started = Date.now()
     const err = await session.sendObject(reader).catch((e) => e)
     expect(err).toBeInstanceOf(MtpTimeoutError)
     expect(err.message).toMatch(/SendObject \(0x100D\)/)
+    expect(err.timeoutMs).toBe(30)
+    expect(Date.now() - started).toBeLessThan(2_000)
     expect(fake.opened).toBe(false)
   })
 })

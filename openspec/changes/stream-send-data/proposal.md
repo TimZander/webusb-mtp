@@ -15,9 +15,11 @@ reload the tab, on a phone in the middle of a transfer (issue #10).
   well as a `Uint8Array`, and read it one write chunk (64 KiB) at a time.
 - A source that fails to read, or returns the wrong number of bytes, fails the send the way a
   failed USB transfer does: the session is broken and the device closed.
-- The data-phase callbacks (`onDataOut`, `onDataWritten`) get the payload's size as a third
-  argument; for a `Blob` or reader their payload argument is empty (open question 1).
-- `Uint8Array` callers change nothing. Additive API: a minor version (0.2.0).
+- **BREAKING:** the data-phase callbacks (`onDataOut`, `onDataWritten`) get `(code, data)`, where
+  `data` is a `DataPhaseReport`: `size` always, `bytes` only for a byte-array payload (the owner's
+  answer to open question 1).
+- `sendObject` callers with a `Uint8Array` change nothing, but must leave the array unchanged until
+  the send resolves (it is no longer copied). Version 0.2.0 (before 1.0, a minor version may break).
 
 ## Capabilities
 
@@ -33,5 +35,5 @@ None.
 
 ## Impact
 
-`src/transport.ts`, `src/session.ts` (exported types `ByteSource`, `ByteReader`), tests, README,
+`src/transport.ts`, `src/session.ts` (exported types `ByteSource`, `ByteReader`, `DataPhaseReport`), tests, README,
 version 0.2.0. `garmin-mtp` moves to it afterwards, in its own repository.

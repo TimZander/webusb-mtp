@@ -52,14 +52,15 @@ and accept a source that is read piece by piece.
 
 ## Open questions
 
-1. **What do `onDataOut` / `onDataWritten` receive for a `Blob` or reader?** Their `payload`
-   parameter is typed `Uint8Array`, and callers read `payload.length`. Widening it to
-   `ByteSource` would break callers' types (not a minor change); materialising the bytes would
-   defeat the change. *Assumption:* both callbacks gain a third argument, `size` (the payload's
-   byte count, for every source), and for a `Blob` or reader `payload` is an empty `Uint8Array`.
-   Callers that log sizes should use `size`.
-2. **Version.** *Assumption:* 0.2.0 (additive API), released by the owner after merge.
+1. **What do `onDataOut` / `onDataWritten` receive for a `Blob` or reader?** *Answered by the owner
+   (2026-12-16): breaking existing callers is acceptable* (ADR 0019, superseding 0017). The
+   callbacks now get `(code, data: DataPhaseReport)`, with `data.size` always and `data.bytes` only
+   when the payload was a byte array. This replaces the earlier assumption (empty `payload` plus a
+   third `size` argument), which kept callers compiling but let a caller that read
+   `payload.length` silently log 0 for a streamed send. Breaking.
+2. **Version.** *Answered by the owner (2026-12-16):* 0.2.0, released after merge. The callback change
+   is breaking; before 1.0 a minor version may break (ADR 0020).
 
 ## Risks
 
-- A caller logging `payload.length` for a streamed send sees 0 until it switches to `size`.
+- Callers of `onDataOut` / `onDataWritten` must change their callbacks to the report object.

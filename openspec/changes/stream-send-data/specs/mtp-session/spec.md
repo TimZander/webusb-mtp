@@ -2,17 +2,17 @@
 
 ### Requirement: Data phases are reported
 For a write, the session SHALL tell an optional callback about the data phase it is about to
-send, and another once the device has accepted all of it, each with the operation code, the payload
-and the payload's size in bytes. For a payload sent from a `Blob` or a reader, the payload passed
-SHALL be empty, so reporting never reads the source.
+send, and another once the device has accepted all of it, each with the operation code and a report
+of the payload: its size in bytes, and its bytes when it was given as a byte array. A payload from a
+`Blob` or a reader SHALL be reported by its size alone, so reporting never reads the source.
 
 #### Scenario: ObjectInfo accepted
 - **WHEN** SendObjectInfo succeeds
-- **THEN** both callbacks were called once with `0x100C`, the ObjectInfo bytes and their length
+- **THEN** both callbacks were called once with `0x100C`, the ObjectInfo bytes and their length as the size
 
 #### Scenario: Blob accepted
 - **WHEN** SendObject sends a 3-byte `Blob` and succeeds
-- **THEN** both callbacks were called once with `0x100D`, an empty payload and the size 3
+- **THEN** both callbacks were called once with `0x100D`, the size 3 and no bytes
 
 ## ADDED Requirements
 

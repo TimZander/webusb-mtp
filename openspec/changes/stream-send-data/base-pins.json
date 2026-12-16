@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "pins": {
+    "mtp-session": {
+      "SendObject sends from a byte array, a Blob or a reader": null,
+      "Data phases are reported": "2f509f901b580ab19dfdfc984c4c001079f7f401dcdf8d66180e5adcf01c5442"
+    },
+    "mtp-transport": {
+      "A data phase's payload is streamed from its source": null,
+      "A failing source fails the data phase": null,
+      "A data phase's header goes in its own USB packet": "ea61886b8bf0388a9ce65fb2dbc4eab84163170a550e4c78bd9da6c7e601f1e5"
+    }
+  }
+}

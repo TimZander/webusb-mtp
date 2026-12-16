@@ -2,6 +2,7 @@
 // and moves containers over its bulk endpoints. Protocol-level operations (transaction
 // ids, response codes, timeouts) live in session.ts.
 
+import { byteSourceSize, readSource, type ByteSource } from './byteSource.js'
 import { ContainerType, HEADER_SIZE, decodeContainer, decodeHeader, encodeContainer, type Container } from './container.js'
 
 // Each bulk IN read asks for this much. Conservative for Android's USB stack; a read
@@ -10,6 +11,8 @@ export const DEFAULT_READ_SIZE = 16 * 1024
 
 // Each bulk OUT write of a data phase carries at most this much, so progress can be reported.
 export const WRITE_CHUNK_SIZE = 64 * 1024
+
+export type { ByteReader, ByteSource } from './byteSource.js'
 
 export interface MtpInterfaceChoice {
   configurationValue: number
@@ -171,23 +174,27 @@ export class MtpTransport {
   // totalBytes) after each, and a zero-length packet when the payload fills its last bulk OUT
   // packet exactly. The header goes alone because some devices read a data phase as "header,
   // then payload" and lose a payload that arrives in the header's packet (one such device
-  // accepted SendObjectInfo's single packet and never answered).
+  // accepted SendObjectInfo's single packet and never answered). The payload is never copied
+  // behind the header: each piece is read from its source just before its transfer.
   async sendData(
     code: number,
     transactionId: number,
-    payload: Uint8Array,
+    payload: ByteSource,
     onProgress: (sent: number, total: number) => void = () => {},
   ): Promise<void> {
-    const bytes = encodeContainer({ type: ContainerType.Data, code, transactionId, payload })
-    await this.write(bytes.subarray(0, HEADER_SIZE))
-    onProgress(HEADER_SIZE, bytes.length)
-    for (let sent = HEADER_SIZE; sent < bytes.length; ) {
-      const chunk = bytes.subarray(sent, Math.min(sent + WRITE_CHUNK_SIZE, bytes.length))
+    const size = byteSourceSize(payload)
+    const header = encodeContainer({ type: ContainerType.Data, code, transactionId })
+    const total = HEADER_SIZE + size
+    new DataView(header.buffer, header.byteOffset, HEADER_SIZE).setUint32(0, total, true)
+    await this.write(header)
+    onProgress(HEADER_SIZE, total)
+    for (let offset = 0; offset < size; ) {
+      const chunk = await readSource(payload, offset, Math.min(WRITE_CHUNK_SIZE, size - offset))
       await this.write(chunk)
-      sent += chunk.length
-      onProgress(sent, bytes.length)
+      offset += chunk.length
+      onProgress(HEADER_SIZE + offset, total)
     }
-    if (payload.length > 0 && payload.length % this.choice.outPacketSize === 0) await this.write(new Uint8Array(0))
+    if (size > 0 && size % this.choice.outPacketSize === 0) await this.write(new Uint8Array(0))
   }
 
   private async write(bytes: Uint8Array): Promise<void> {

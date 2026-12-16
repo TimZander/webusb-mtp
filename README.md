@@ -70,6 +70,24 @@ try {
 }
 ```
 
+`sendObject` also takes a `Blob`, or a reader `{ size, read(offset, length) }` whose `read`
+resolves to exactly `length` bytes. Either is read 64 KiB at a time, just before each USB transfer,
+so a file of hundreds of MB is never held whole; a byte array is sent without being copied, so
+leave it unchanged until `sendObject` resolves. A source
+that fails to read fails the send like a failed transfer (the session is broken). The `onDataOut`
+and `onDataWritten` callbacks get `(code, data)`: `data.size` always, and `data.bytes` only when the
+payload was a byte array, so reporting never reads a `Blob` or reader.
+
+```ts
+const file: Blob = await buildFile()
+await session.sendObjectInfo(storageId, ROOT_PARENT, { /* … */ objectCompressedSize: file.size, filename: 'big.bin' })
+await session.sendObject(file, (sent, total) => console.log(`${sent} / ${total}`))
+```
+
+**Upgrading from 0.1 (breaking):** `onDataOut` and `onDataWritten` were `(code, payload: Uint8Array)`;
+they are now `(code, data: DataPhaseReport)`. Use `data.size` where you used `payload.length`, and
+`data.bytes` (set for byte-array payloads, such as SendObjectInfo's) where you used `payload`.
+
 Errors tell you what state the connection is in:
 
 - `MtpResponseError`: the device answered with a code other than OK (`responseCode`). The session

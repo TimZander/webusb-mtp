@@ -2,6 +2,15 @@
 
 What surprised us or went wrong, and what to do differently. Newest first.
 
+## 2026-12-16 — A test of "after the previous transfer completed" counted started transfers (stream-send-data)
+
+The test for "each read after the previous transfer completed" recorded a transfer when
+`transferOut` was called, and the fake resolved it at once, so a read-ahead that overlapped reads
+and transfers still passed. The conformance review's mutation caught it. **Do instead:** when a
+scenario orders events against an asynchronous call's *completion*, count completions (after the
+`await`), give the call a real delay so an overlap can happen, and try the mutation it exists to
+rule out before trusting the test.
+
 ## 2026-11-09 — A trusted publisher allowed to stage refused a direct publish (0.1.1)
 
 The first release without a token failed with `403 … OIDC permission denied for this action`,

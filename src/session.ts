@@ -21,6 +21,7 @@ import {
   type ObjectInfo,
   type StorageInfo,
 } from './dataset.js'
+import { byteSourceSize, inMemoryBytes, type ByteSource } from './byteSource.js'
 import type { MtpTransport } from './transport.js'
 
 export const OPERATION_TIMEOUT_MS = 10_000
@@ -82,12 +83,19 @@ export interface MtpSessionOptions {
   // Diagnostic notes (an early answer, the device status after a write timeout).
   onNote?: (text: string) => void
   // A data-out phase about to be written, and once the device has accepted all of it.
-  onDataOut?: (code: number, payload: Uint8Array) => void
-  onDataWritten?: (code: number, payload: Uint8Array) => void
+  onDataOut?: (code: number, data: DataPhaseReport) => void
+  onDataWritten?: (code: number, data: DataPhaseReport) => void
+}
+
+// What a data-phase callback learns about the payload: its size, and its bytes only when it was
+// given as a byte array. A Blob or reader is reported by its size alone: reporting never reads it.
+export interface DataPhaseReport {
+  size: number
+  bytes?: Uint8Array
 }
 
 interface DataOut {
-  payload: Uint8Array
+  payload: ByteSource
   onProgress?: (sent: number, total: number) => void
 }
 
@@ -150,7 +158,9 @@ export class MtpSession {
         // block before the answer is ever read.
         const answer = this.transport.readContainer()
         answer.catch(() => {})
-        this.options.onDataOut?.(code, dataOut.payload)
+        const bytes = inMemoryBytes(dataOut.payload)
+        const report: DataPhaseReport = bytes ? { size: bytes.length, bytes } : { size: byteSourceSize(dataOut.payload) }
+        this.options.onDataOut?.(code, report)
         const written = this.transport
           .sendData(code, tid, dataOut.payload, (sent, total) => {
             restartTimer()
@@ -176,7 +186,7 @@ export class MtpSession {
           )
           container = first
         } else {
-          this.options.onDataWritten?.(code, dataOut.payload)
+          this.options.onDataWritten?.(code, report)
           if (answerTimeoutMs !== undefined) restartTimer(answerTimeoutMs)
           container = await answer
         }
@@ -312,9 +322,12 @@ export class MtpSession {
     return { storageId: params[0], parent: params[1], handle: params[2] }
   }
 
-  // The bytes of the object announced by the last sendObjectInfo. onProgress gets the
-  // container bytes written so far and in total.
-  async sendObject(bytes: Uint8Array, onProgress?: (sent: number, total: number) => void): Promise<void> {
+  // The bytes of the object announced by the last sendObjectInfo, from memory, a Blob or a
+  // reader (a Blob or reader is read one chunk at a time). onProgress gets the container bytes
+  // written so far and in total. A size no container can state is refused before anything is
+  // sent; a source that fails to read breaks the session like a failed transfer.
+  async sendObject(bytes: ByteSource, onProgress?: (sent: number, total: number) => void): Promise<void> {
+    byteSourceSize(bytes)
     await this.transaction(OperationCode.SendObject, [], undefined, { payload: bytes, onProgress }, this.writeTimeoutMs)
   }
 

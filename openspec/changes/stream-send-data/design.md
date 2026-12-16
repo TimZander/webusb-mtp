@@ -22,7 +22,21 @@ and accept a source that is read piece by piece.
    naming both counts, before writing that chunk.
 5. **The size is checked before anything is written.** A size that isn't a whole number from 0 to
    `0xFFFFFFFF - 12` can't be stated in the header; `sendData` throws before the header goes out.
-6. **Source errors are transfer errors.** `sendData` lets a read's rejection propagate, so the
+6. **SendObject checks the size first.** The command goes out before the data phase, so a size
+   check only in `sendData` would fail after the command, breaking the session over a caller's
+   mistake. `sendObject` checks it before the command (the transport keeps its own check), so
+   nothing is sent and the session stays usable (spec review D1).
+7. **Read time counts as send time.** The operation's timer restarts after each chunk is accepted,
+   as today, and keeps running while the next chunk is read: a source that stalls for the
+   operation limit (10 s by default) is a stalled send, with the same timeout, diagnosis and
+   closed device. Pausing the timer would let a hung reader hold the device open with no limit.
+   A read that resolves after the timeout finds the device closed, so its write fails and is
+   ignored (spec review I1).
+8. **No read-ahead.** Each read waits for the previous transfer, so reads and transfers don't
+   overlap. A `Blob` slice read is a local copy, far faster than a 64 KiB USB transfer, so the
+   loss is small; read-ahead would hold two chunks and add ordering cases. Accepted; read-ahead
+   can come later without an API change (spec review I2).
+9. **Source errors are transfer errors.** `sendData` lets a read's rejection propagate, so the
    session treats it exactly like a thrown USB transfer: broken session, closed device. That is the
    partial-file handling the issue asks for (the caller already handles a failed SendObject as a
    possible partial file).

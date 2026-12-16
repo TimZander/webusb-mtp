@@ -82,11 +82,16 @@ export interface MtpSessionOptions {
   onOperation?: (op: OperationRecord) => void
   // Diagnostic notes (an early answer, the device status after a write timeout).
   onNote?: (text: string) => void
-  // A data-out phase about to be written, and once the device has accepted all of it: the
-  // payload and its size in bytes. For a payload sent from a Blob or a reader, `payload` is empty
-  // (the source is never read for a report), so use `size`.
-  onDataOut?: (code: number, payload: Uint8Array, size: number) => void
-  onDataWritten?: (code: number, payload: Uint8Array, size: number) => void
+  // A data-out phase about to be written, and once the device has accepted all of it.
+  onDataOut?: (code: number, data: DataPhaseReport) => void
+  onDataWritten?: (code: number, data: DataPhaseReport) => void
+}
+
+// What a data-phase callback learns about the payload: its size, and its bytes only when it was
+// given as a byte array. A Blob or reader is reported by its size alone: reporting never reads it.
+export interface DataPhaseReport {
+  size: number
+  bytes?: Uint8Array
 }
 
 interface DataOut {
@@ -153,9 +158,9 @@ export class MtpSession {
         // block before the answer is ever read.
         const answer = this.transport.readContainer()
         answer.catch(() => {})
-        const size = byteSourceSize(dataOut.payload)
-        const reported = inMemoryBytes(dataOut.payload) ?? new Uint8Array(0)
-        this.options.onDataOut?.(code, reported, size)
+        const bytes = inMemoryBytes(dataOut.payload)
+        const report: DataPhaseReport = bytes ? { size: bytes.length, bytes } : { size: byteSourceSize(dataOut.payload) }
+        this.options.onDataOut?.(code, report)
         const written = this.transport
           .sendData(code, tid, dataOut.payload, (sent, total) => {
             restartTimer()
@@ -181,7 +186,7 @@ export class MtpSession {
           )
           container = first
         } else {
-          this.options.onDataWritten?.(code, reported, size)
+          this.options.onDataWritten?.(code, report)
           if (answerTimeoutMs !== undefined) restartTimer(answerTimeoutMs)
           container = await answer
         }

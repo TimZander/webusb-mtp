@@ -22,5 +22,7 @@ one. A superseded record stays, with its status set to `superseded by NNNN`.
 | [0014](0014-trusted-publisher-may-publish.md) | The trusted publisher may publish, not only stage | accepted |
 | [0015](0015-update-sdd-to-0-4-4.md) | Update sdd from 0.3.3 to 0.4.4 | accepted |
 | [0016](0016-stream-a-data-phase-from-its-source.md) | Stream a data phase from a byte array, a Blob or a reader | accepted |
-| [0017](0017-data-phase-reports-carry-the-size.md) | Data-phase reports carry the size; a streamed payload is reported empty | proposed |
+| [0017](0017-data-phase-reports-carry-the-size.md) | Data-phase reports carry the size; a streamed payload is reported empty | superseded by 0019 |
 | [0018](0018-how-stream-send-data-was-run.md) | How `stream-send-data` was split, reviewed and versioned | accepted |
+| [0019](0019-data-phase-reports-are-an-object.md) | Data-phase callbacks get a report object; breaking (supersedes 0017) | accepted |
+| [0020](0020-owners-answers-on-stream-send-data.md) | The owner's answers on `stream-send-data`: no copy, and 0.2.0 though breaking | accepted |

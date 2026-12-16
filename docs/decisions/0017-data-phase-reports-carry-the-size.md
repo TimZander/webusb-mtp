@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: superseded by 0019
 date: 2026-12-16
 decision-makers: Claude (lane); open question 1 of `stream-send-data`, for the owner
 ---

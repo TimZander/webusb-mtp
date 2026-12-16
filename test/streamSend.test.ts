@@ -140,18 +140,20 @@ describe('sendData from a failing source', () => {
         return new Uint8Array(length)
       },
     }
+    await t.sendCommand(0x100d, 1, [])
     await expect(t.sendData(0x100d, 1, reader)).rejects.toThrow('disk gone')
-    expect(sent.map((s) => s.bytes.length)).toEqual([12, 65_536])
+    expect(sent.slice(1).map((s) => s.bytes.length)).toEqual([12, 65_536])
   })
 
   it('fails on a short read, naming both counts, before writing that chunk', async () => {
     const { t, sent } = await openTransport()
     const reader: ByteReader = { size: 150_000, read: async () => new Uint8Array(100) }
+    await t.sendCommand(0x100d, 1, [])
     const err = await t.sendData(0x100d, 1, reader).catch((e) => e)
     expect(err).toBeInstanceOf(Error)
     expect(err.message).toMatch(/65,?536/)
     expect(err.message).toMatch(/\b100\b/)
-    expect(sent.map((s) => s.bytes.length)).toEqual([12])
+    expect(sent.slice(1).map((s) => s.bytes.length)).toEqual([12])
   })
 
   for (const size of [4_294_967_284, -1, 1.5, Number.NaN]) {

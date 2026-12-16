@@ -11,6 +11,42 @@ export const DEFAULT_READ_SIZE = 16 * 1024
 // Each bulk OUT write of a data phase carries at most this much, so progress can be reported.
 export const WRITE_CHUNK_SIZE = 64 * 1024
 
+// A payload read piece by piece: `read` resolves to exactly `length` bytes starting at `offset`.
+export interface ByteReader {
+  size: number
+  read(offset: number, length: number): Promise<Uint8Array>
+}
+
+// A data phase's payload: bytes in memory, a Blob, or a reader. A Blob or a reader is read one
+// write chunk at a time, so a large file is never held whole by the library.
+export type ByteSource = Uint8Array | Blob | ByteReader
+
+// The most payload one container can carry: its u32 length field also counts the header.
+export const MAX_PAYLOAD_SIZE = 0xffffffff - HEADER_SIZE
+
+// The size of a source, checked to fit a container's length field.
+export function byteSourceSize(source: ByteSource): number {
+  const size = source instanceof Uint8Array ? source.length : source.size
+  if (!Number.isInteger(size) || size < 0 || size > MAX_PAYLOAD_SIZE) {
+    throw new RangeError(`A data phase's payload must be 0 to ${MAX_PAYLOAD_SIZE} bytes, not ${size}`)
+  }
+  return size
+}
+
+async function readSource(source: ByteSource, offset: number, length: number): Promise<Uint8Array> {
+  if (source instanceof Uint8Array) return source.subarray(offset, offset + length)
+  const bytes =
+    source instanceof Blob
+      ? new Uint8Array(await source.slice(offset, offset + length).arrayBuffer())
+      : await source.read(offset, length)
+  if (bytes.length !== length) {
+    throw new Error(
+      `Reading the payload at ${offset.toLocaleString('en-US')} returned ${bytes.length.toLocaleString('en-US')} bytes instead of ${length.toLocaleString('en-US')}`,
+    )
+  }
+  return bytes
+}
+
 export interface MtpInterfaceChoice {
   configurationValue: number
   interfaceNumber: number
@@ -171,23 +207,27 @@ export class MtpTransport {
   // totalBytes) after each, and a zero-length packet when the payload fills its last bulk OUT
   // packet exactly. The header goes alone because some devices read a data phase as "header,
   // then payload" and lose a payload that arrives in the header's packet (one such device
-  // accepted SendObjectInfo's single packet and never answered).
+  // accepted SendObjectInfo's single packet and never answered). The payload is never copied
+  // behind the header: each piece is read from its source just before its transfer.
   async sendData(
     code: number,
     transactionId: number,
-    payload: Uint8Array,
+    payload: ByteSource,
     onProgress: (sent: number, total: number) => void = () => {},
   ): Promise<void> {
-    const bytes = encodeContainer({ type: ContainerType.Data, code, transactionId, payload })
-    await this.write(bytes.subarray(0, HEADER_SIZE))
-    onProgress(HEADER_SIZE, bytes.length)
-    for (let sent = HEADER_SIZE; sent < bytes.length; ) {
-      const chunk = bytes.subarray(sent, Math.min(sent + WRITE_CHUNK_SIZE, bytes.length))
+    const size = byteSourceSize(payload)
+    const header = encodeContainer({ type: ContainerType.Data, code, transactionId })
+    const total = HEADER_SIZE + size
+    new DataView(header.buffer, header.byteOffset, HEADER_SIZE).setUint32(0, total, true)
+    await this.write(header)
+    onProgress(HEADER_SIZE, total)
+    for (let offset = 0; offset < size; ) {
+      const chunk = await readSource(payload, offset, Math.min(WRITE_CHUNK_SIZE, size - offset))
       await this.write(chunk)
-      sent += chunk.length
-      onProgress(sent, bytes.length)
+      offset += chunk.length
+      onProgress(HEADER_SIZE + offset, total)
     }
-    if (payload.length > 0 && payload.length % this.choice.outPacketSize === 0) await this.write(new Uint8Array(0))
+    if (size > 0 && size % this.choice.outPacketSize === 0) await this.write(new Uint8Array(0))
   }
 
   private async write(bytes: Uint8Array): Promise<void> {

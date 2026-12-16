@@ -21,7 +21,8 @@ import {
   type ObjectInfo,
   type StorageInfo,
 } from './dataset.js'
-import { byteSourceSize, type ByteSource, type MtpTransport } from './transport.js'
+import { byteSourceSize, inMemoryBytes, type ByteSource } from './byteSource.js'
+import type { MtpTransport } from './transport.js'
 
 export const OPERATION_TIMEOUT_MS = 10_000
 
@@ -153,7 +154,7 @@ export class MtpSession {
         const answer = this.transport.readContainer()
         answer.catch(() => {})
         const size = byteSourceSize(dataOut.payload)
-        const reported = dataOut.payload instanceof Uint8Array ? dataOut.payload : new Uint8Array(0)
+        const reported = inMemoryBytes(dataOut.payload) ?? new Uint8Array(0)
         this.options.onDataOut?.(code, reported, size)
         const written = this.transport
           .sendData(code, tid, dataOut.payload, (sent, total) => {

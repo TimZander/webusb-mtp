@@ -2,6 +2,7 @@
 // and moves containers over its bulk endpoints. Protocol-level operations (transaction
 // ids, response codes, timeouts) live in session.ts.
 
+import { byteSourceSize, readSource, type ByteSource } from './byteSource.js'
 import { ContainerType, HEADER_SIZE, decodeContainer, decodeHeader, encodeContainer, type Container } from './container.js'
 
 // Each bulk IN read asks for this much. Conservative for Android's USB stack; a read
@@ -11,41 +12,7 @@ export const DEFAULT_READ_SIZE = 16 * 1024
 // Each bulk OUT write of a data phase carries at most this much, so progress can be reported.
 export const WRITE_CHUNK_SIZE = 64 * 1024
 
-// A payload read piece by piece: `read` resolves to exactly `length` bytes starting at `offset`.
-export interface ByteReader {
-  size: number
-  read(offset: number, length: number): Promise<Uint8Array>
-}
-
-// A data phase's payload: bytes in memory, a Blob, or a reader. A Blob or a reader is read one
-// write chunk at a time, so a large file is never held whole by the library.
-export type ByteSource = Uint8Array | Blob | ByteReader
-
-// The most payload one container can carry: its u32 length field also counts the header.
-export const MAX_PAYLOAD_SIZE = 0xffffffff - HEADER_SIZE
-
-// The size of a source, checked to fit a container's length field.
-export function byteSourceSize(source: ByteSource): number {
-  const size = source instanceof Uint8Array ? source.length : source.size
-  if (!Number.isInteger(size) || size < 0 || size > MAX_PAYLOAD_SIZE) {
-    throw new RangeError(`A data phase's payload must be 0 to ${MAX_PAYLOAD_SIZE} bytes, not ${size}`)
-  }
-  return size
-}
-
-async function readSource(source: ByteSource, offset: number, length: number): Promise<Uint8Array> {
-  if (source instanceof Uint8Array) return source.subarray(offset, offset + length)
-  const bytes =
-    source instanceof Blob
-      ? new Uint8Array(await source.slice(offset, offset + length).arrayBuffer())
-      : await source.read(offset, length)
-  if (bytes.length !== length) {
-    throw new Error(
-      `Reading the payload at ${offset.toLocaleString('en-US')} returned ${bytes.length.toLocaleString('en-US')} bytes instead of ${length.toLocaleString('en-US')}`,
-    )
-  }
-  return bytes
-}
+export type { ByteReader, ByteSource } from './byteSource.js'
 
 export interface MtpInterfaceChoice {
   configurationValue: number

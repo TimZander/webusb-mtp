@@ -36,7 +36,16 @@ and accept a source that is read piece by piece.
    overlap. A `Blob` slice read is a local copy, far faster than a 64 KiB USB transfer, so the
    loss is small; read-ahead would hold two chunks and add ordering cases. Accepted; read-ahead
    can come later without an API change (spec review I2).
-9. **Source errors are transfer errors.** `sendData` lets a read's rejection propagate, so the
+9. **Sources are told apart by shape, not by class.** `instanceof` fails for an array or `Blob`
+   made in another realm (an iframe), which the old code accepted. A byte array is recognised by
+   its `Uint8Array` tag, a reader by its `read` function, anything else is treated as a `Blob`
+   (conformance review R2).
+10. **A byte array is sent as views, so the caller must leave it alone until the send resolves.**
+    The old code copied it first, which fixed the bytes at the start. Not copying is the point of
+    the change; the README tells callers (conformance review R1).
+11. **Only the types are public.** `ByteSource` and `ByteReader` are exported; the size check and
+    the reading live in `src/byteSource.ts`, which `index.ts` doesn't export (conformance review S1).
+12. **Source errors are transfer errors.** `sendData` lets a read's rejection propagate, so the
    session treats it exactly like a thrown USB transfer: broken session, closed device. That is the
    partial-file handling the issue asks for (the caller already handles a failed SendObject as a
    possible partial file).

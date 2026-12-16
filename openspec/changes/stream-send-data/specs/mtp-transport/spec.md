@@ -50,6 +50,10 @@ every kind of source holding the same bytes.
 - **WHEN** a 150,000-byte array is written
 - **THEN** every payload transfer is a view into that array's own buffer
 
+#### Scenario: A byte array or Blob from another realm
+- **WHEN** a 1,000-byte array, and then a 1,000-byte `Blob`, made in another JavaScript realm (such as an iframe) are written
+- **THEN** each is sent as the same transfers as a local array holding the same bytes
+
 ### Requirement: A failing source fails the data phase
 When reading the payload throws, or a reader returns a different number of bytes than asked, the
 data phase SHALL fail with that error (for a wrong count, one naming both counts) and write nothing

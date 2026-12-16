@@ -1,0 +1,42 @@
+## Context
+
+`sendData` called `encodeContainer({ ..., payload })`, which copies the payload behind a header,
+then wrote `subarray`s of that copy. Requests from issue #10: stream the payload without the copy,
+and accept a source that is read piece by piece.
+
+## Decisions
+
+1. **One source type, three shapes.** `type ByteSource = Uint8Array | Blob | ByteReader`, with
+   `interface ByteReader { size: number; read(offset: number, length: number): Promise<Uint8Array> }`.
+   A `Blob` is read with `blob.slice(a, b).arrayBuffer()` per chunk; a `Uint8Array` with
+   `subarray` (no copy). The issue offered "either"; both are cheap to support and cover a caller
+   holding a `Blob` of parts and one generating bytes on demand.
+2. **The header is encoded on its own.** The 12-byte header states `12 + size`, written with the
+   existing codec (`encodeContainer` with an empty payload, then the length field set), so no
+   payload ever passes through `encodeContainer`.
+3. **Reads are one write chunk.** Each read asks for exactly the bytes of the next transfer
+   (at most `WRITE_CHUNK_SIZE`), and the next read starts only after that transfer completes, so
+   at most one chunk is held at a time.
+4. **A short or long read is an error.** A reader whose `read` returns a different number of
+   bytes than asked would make the wire disagree with the header; the send fails with an error
+   naming both counts, before writing that chunk.
+5. **The size is checked before anything is written.** A size that isn't a whole number from 0 to
+   `0xFFFFFFFF - 12` can't be stated in the header; `sendData` throws before the header goes out.
+6. **Source errors are transfer errors.** `sendData` lets a read's rejection propagate, so the
+   session treats it exactly like a thrown USB transfer: broken session, closed device. That is the
+   partial-file handling the issue asks for (the caller already handles a failed SendObject as a
+   possible partial file).
+
+## Open questions
+
+1. **What do `onDataOut` / `onDataWritten` receive for a `Blob` or reader?** Their `payload`
+   parameter is typed `Uint8Array`, and callers read `payload.length`. Widening it to
+   `ByteSource` would break callers' types (not a minor change); materialising the bytes would
+   defeat the change. *Assumption:* both callbacks gain a third argument, `size` (the payload's
+   byte count, for every source), and for a `Blob` or reader `payload` is an empty `Uint8Array`.
+   Callers that log sizes should use `size`.
+2. **Version.** *Assumption:* 0.2.0 (additive API), released by the owner after merge.
+
+## Risks
+
+- A caller logging `payload.length` for a streamed send sees 0 until it switches to `size`.

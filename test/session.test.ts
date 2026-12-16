@@ -235,13 +235,13 @@ describe('MtpSession write diagnostics', () => {
       timeoutMs: 20,
       writeTimeoutMs: 40,
       onNote: (t) => notes.push(t),
-      onDataOut: (code, bytes) => {
-        dataOut.push([code, bytes.length])
-        payloads.push(bytes)
+      onDataOut: (code, data) => {
+        dataOut.push([code, data.size])
+        payloads.push(data.bytes!)
       },
-      onDataWritten: (code, bytes) => {
-        written.push([code, bytes.length])
-        writtenPayloads.push(bytes)
+      onDataWritten: (code, data) => {
+        written.push([code, data.size])
+        writtenPayloads.push(data.bytes!)
       },
     })
     await session.openSession()

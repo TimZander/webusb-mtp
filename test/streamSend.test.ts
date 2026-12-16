@@ -6,6 +6,7 @@ import { runInNewContext } from 'node:vm'
 import { MtpTransport, findMtpInterface, type ByteReader, type ByteSource } from '../src/transport.js'
 import { MtpSession, MtpTimeoutError } from '../src/session.js'
 import { createFakeMtpDevice, type FakeDeviceOptions } from './fakeMtpDevice.js'
+import { encodeObjectInfo } from '../src/dataset.js'
 
 const STORAGE = 0x00010001
 const folder = [{ handle: 1, storageId: STORAGE, parent: 0xffffffff, name: 'DATA', folder: true }]
@@ -213,12 +214,12 @@ describe('SendObject from a Blob or reader', () => {
     const fake = createFakeMtpDevice({ objects: folder, ...options })
     const transport = new MtpTransport(fake.device, findMtpInterface(fake.device)!)
     await transport.setup()
-    const reports: [string, number, number, number][] = []
+    const reports: [string, number, number[] | undefined, number][] = []
     const session = new MtpSession(transport, {
       timeoutMs,
       writeTimeoutMs: 5_000,
-      onDataOut: (code, payload, size) => reports.push(['out', code, payload.length, size]),
-      onDataWritten: (code, payload, size) => reports.push(['written', code, payload.length, size]),
+      onDataOut: (code, data) => reports.push(['out', code, data.bytes && Array.from(data.bytes), data.size]),
+      onDataWritten: (code, data) => reports.push(['written', code, data.bytes && Array.from(data.bytes), data.size]),
     })
     await session.openSession()
     return { fake, session, reports }
@@ -242,31 +243,30 @@ describe('SendObject from a Blob or reader', () => {
     expect(fake.objects.find((o) => o.handle === handle)?.data).toEqual(bytes)
   })
 
-  it('reports the data phase with an empty payload and its size for a Blob', async () => {
+  it('reports a Blob data phase by its size alone', async () => {
     const { session, reports } = await connect()
     await session.sendObjectInfo(STORAGE, 1, info(3))
     reports.length = 0
     await session.sendObject(new Blob([new Uint8Array([1, 2, 3])]))
     expect(reports).toEqual([
-      ['out', 0x100d, 0, 3],
-      ['written', 0x100d, 0, 3],
+      ['out', 0x100d, undefined, 3],
+      ['written', 0x100d, undefined, 3],
     ])
   })
 
-  it('reports the payload and its length for a byte array, as before', async () => {
+  it('reports a byte array data phase with its bytes and size', async () => {
     const { session, reports } = await connect()
     await session.sendObjectInfo(STORAGE, 1, info(3))
     const objectInfoReports = reports.splice(0)
-    const length = objectInfoReports[0][2]
-    expect(length).toBeGreaterThan(0)
+    const bytes = Array.from(encodeObjectInfo(info(3)))
     expect(objectInfoReports).toEqual([
-      ['out', 0x100c, length, length],
-      ['written', 0x100c, length, length],
+      ['out', 0x100c, bytes, bytes.length],
+      ['written', 0x100c, bytes, bytes.length],
     ])
     await session.sendObject(new Uint8Array([1, 2, 3]))
     expect(reports).toEqual([
-      ['out', 0x100d, 3, 3],
-      ['written', 0x100d, 3, 3],
+      ['out', 0x100d, [1, 2, 3], 3],
+      ['written', 0x100d, [1, 2, 3], 3],
     ])
   })
 

@@ -21,3 +21,6 @@ one. A superseded record stays, with its status set to `superseded by NNNN`.
 | [0013](0013-publish-waits-for-the-owners-approval.md) | A publish waits for the owner's approval in the `npm` environment | accepted |
 | [0014](0014-trusted-publisher-may-publish.md) | The trusted publisher may publish, not only stage | accepted |
 | [0015](0015-update-sdd-to-0-4-4.md) | Update sdd from 0.3.3 to 0.4.4 | accepted |
+| [0016](0016-stream-a-data-phase-from-its-source.md) | Stream a data phase from a byte array, a Blob or a reader | accepted |
+| [0017](0017-data-phase-reports-carry-the-size.md) | Data-phase reports carry the size; a streamed payload is reported empty | proposed |
+| [0018](0018-how-stream-send-data-was-run.md) | How `stream-send-data` was split, reviewed and versioned | accepted |
